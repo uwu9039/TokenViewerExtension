@@ -2,6 +2,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Globalization;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -35,6 +36,18 @@ internal static class DeepSeekBalanceClient
             }
 
             var json = await response.Content.ReadAsStringAsync(cancellationToken);
+            return ParseBalance(json);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    internal static BalanceInfo? ParseBalance(string json)
+    {
+        try
+        {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             var isAvailable = root.TryGetProperty("is_available", out var available) && available.GetBoolean();
@@ -45,11 +58,11 @@ internal static class DeepSeekBalanceClient
 
             var first = infos[0];
             var currency = first.TryGetProperty("currency", out var currencyProp) ? currencyProp.GetString() : null;
-            var total = first.TryGetProperty("total_balance", out var totalProp) ? totalProp.GetString() : null;
-            return new BalanceInfo(
-                string.IsNullOrEmpty(currency) ? "CNY" : currency,
-                double.TryParse(total, out var value) ? value : 0,
-                isAvailable);
+            if (!first.TryGetProperty("total_balance", out var total) ||
+                total.ValueKind is not (JsonValueKind.String or JsonValueKind.Number) ||
+                !double.TryParse(total.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ||
+                !double.IsFinite(value)) return null;
+            return new BalanceInfo(string.IsNullOrEmpty(currency) ? "CNY" : currency, value, isAvailable);
         }
         catch
         {

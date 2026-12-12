@@ -34,6 +34,10 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: 离线回归测试
+        if: matrix.platform == 'x64'
+        run: dotnet run --project tests/Smoke.csproj -c Release -p:Platform=x64
+
       - name: 安装 Inno Setup
         run: choco install innosetup -y --no-progress
 

@@ -24,15 +24,15 @@ internal static class Formatting
         return count.ToString(CultureInfo.InvariantCulture);
     }
 
-    /// <summary>费用显示：0.012 -> $0.01。</summary>
+    /// <summary>平台未保证返回币种，不推断美元。</summary>
     public static string Cost(double cost)
     {
         if (cost <= 0)
         {
-            return "$0";
+            return "0";
         }
 
-        return cost < 0.005 ? "≈$0" : $"${cost:0.##}";
+        return cost < 0.005 ? "≈0" : $"{cost:0.##}";
     }
 
     /// <summary>yyyy-MM-dd -> MM-dd。</summary>

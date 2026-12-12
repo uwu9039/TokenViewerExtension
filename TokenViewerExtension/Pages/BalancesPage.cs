@@ -28,6 +28,8 @@ internal sealed partial class BalancesPage : ListPage
             Refresh(force: false);
             RaiseItemsChanged();
         };
+        _app.Direct.DataChanged += () => RaiseItemsChanged();
+        _app.BalanceCache.Updated += () => RaiseItemsChanged();
         _timer.Start();
     }
 
@@ -42,7 +44,7 @@ internal sealed partial class BalancesPage : ListPage
             items.Add(new ListItem(new NoOpCommand())
             {
                 Title = "暂无可查询的账户",
-                Subtitle = "在扩展设置中填入 DeepSeek API Key 后即可显示余额与用量",
+                Subtitle = "配置 API Key 后显示余额 · " + BuildUsageText(),
             });
         }
         else
@@ -103,9 +105,7 @@ internal sealed partial class BalancesPage : ListPage
                 + $" · {requests} 次请求";
         }
 
-        return _app.Direct.IsConfigured("deepseek-platform")
-            ? "官方数据尚未拉取，点「立即刷新」"
-            : "配置平台 Token 后显示官方用量（图表页有获取步骤）";
+        return _app.Direct.Status;
     }
 
     private void Refresh(bool force)

@@ -11,7 +11,7 @@
   <Identity
     Name="uwu9039.TokenViewerExtension"
     Publisher="CN=29993E04-B412-4F43-B8E5-2F7E56BD908C"
-    Version="0.0.3.0" />
+    Version="2026.1212.1.0" />
 <Properties>
     <DisplayName>TokenViewerExtension</DisplayName>
     <PublisherDisplayName>uwu9039</PublisherDisplayName>

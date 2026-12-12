@@ -31,6 +31,7 @@ public partial class TokenViewerExtensionCommandsProvider : CommandProvider
         _refreshTimer = new System.Timers.Timer(settings.RefreshIntervalSeconds * 1000) { AutoReset = true };
         _refreshTimer.Elapsed += (_, _) => RaiseItemsChanged();
         _refreshTimer.Start();
+        direct.RefreshAll();
     }
 
     public override ICommandItem[] TopLevelCommands()
@@ -40,7 +41,7 @@ public partial class TokenViewerExtensionCommandsProvider : CommandProvider
         var (input, output, _, requests, isOfficial, dayLabel) = _app.Direct.GetTodayForProvider("deepseek");
         var subtitle = isOfficial
             ? $"官方 {Formatting.Day(dayLabel!)}：输入 {Formatting.Tokens(input)} · 输出 {Formatting.Tokens(output)} · {requests} 次请求"
-            : "配置官方平台 Token 后显示用量";
+            : _app.Direct.Status;
 
         return
         [
@@ -67,6 +68,7 @@ public partial class TokenViewerExtensionCommandsProvider : CommandProvider
 
     private void OnSettingsChanged()
     {
+        _app.BalanceCache.Reset();
         _refreshTimer.Interval = _app.Settings.RefreshIntervalSeconds * 1000;
         _app.Direct.RefreshAll(force: true);
         _overview?.Refresh();

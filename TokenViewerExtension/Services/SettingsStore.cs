@@ -1,7 +1,10 @@
 // TokenViewerExtension contributors. Licensed under the MIT License.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace TokenViewerExtension;
@@ -22,14 +25,29 @@ internal static class SettingsStore
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject();
-            writer.WriteString("apiKey", apiKey);
-            writer.WriteString("platformToken", platformToken);
+            writer.WriteString("protectedApiKey", Protect(apiKey));
+            writer.WriteString("protectedPlatformToken", Protect(platformToken));
             writer.WriteString("refreshInterval", refreshInterval);
             writer.WriteEndObject();
         }
 
-        File.WriteAllBytes(filePath, stream.ToArray());
+        var temp = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temp, stream.ToArray());
+            File.Move(temp, filePath, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
     }
+
+    private static string Protect(string value) => value.Length == 0 ? string.Empty :
+        Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser));
+
+    private static string Unprotect(string value) => value.Length == 0 ? string.Empty :
+        Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(value), null, DataProtectionScope.CurrentUser));
 
     /// <summary>从本地文件读取设置；文件不存在或损坏时返回空字符串。</summary>
     public static (string ApiKey, string PlatformToken, string RefreshInterval) Load(string filePath)
@@ -43,10 +61,23 @@ internal static class SettingsStore
 
             using var doc = JsonDocument.Parse(File.ReadAllText(filePath));
             var root = doc.RootElement;
-            return (
-                GetString(root, "apiKey"),
-                GetString(root, "platformToken"),
-                GetString(root, "refreshInterval"));
+            var interval = GetString(root, "refreshInterval");
+            if (root.TryGetProperty("protectedApiKey", out _))
+            {
+                return (Unprotect(GetString(root, "protectedApiKey")),
+                    Unprotect(GetString(root, "protectedPlatformToken")), interval);
+            }
+
+            // Preserve the old file if encryption or replacement fails.
+            var key = GetString(root, "apiKey");
+            var token = GetString(root, "platformToken");
+            if (key.Length > 0 || token.Length > 0)
+            {
+                try { Save(filePath, key, token, interval); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { }
+            }
+
+            return (key, token, interval);
         }
         catch
         {

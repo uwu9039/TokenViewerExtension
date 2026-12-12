@@ -39,74 +39,52 @@ internal static class DeepSeekPlatformClient
             var amountUrl = $"{BaseUrl}/api/v0/usage/amount?month={now.Month}&year={now.Year}";
 
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-            var (snapshot, statusCode, raw) = await FetchAmountAsync(client, amountUrl, userToken, cancellationToken);
+            var (snapshot, statusCode) = await FetchAmountAsync(client, amountUrl, userToken, cancellationToken);
             if (snapshot is not null)
             {
+                snapshot.FetchedAt = now;
+                if (snapshot.Error != null) return snapshot;
                 // 消费金额与余额为尽力而为，失败不影响主数据
                 snapshot.TotalCost = await FetchCostAsync(client, userToken, now, cancellationToken);
                 snapshot.BalanceText = await FetchSummaryAsync(client, userToken, cancellationToken);
                 return snapshot;
             }
 
-            var rawDetail = raw is not null ? $" 原始响应：{raw}" : string.Empty;
-            return new DirectPlatformSnapshot
+            return new DirectPlatformSnapshot { Error = statusCode switch
             {
-                Error = statusCode is null
-                    ? $"DeepSeek 平台接口无响应（网络错误或接口已变更）{rawDetail}"
-                    : $"DeepSeek 平台接口返回 {statusCode}（Token 无效、已过期或接口变更，请重新从浏览器复制）{rawDetail}",
-            };
+                401 or 403 => "登录已失效或无权限，请检查平台 Token。",
+                429 => "平台请求过于频繁，请稍后再试。",
+                _ => $"平台服务暂不可用（HTTP {statusCode}），请稍后再试。",
+            } };
         }
-        catch (Exception e)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new DirectPlatformSnapshot { Error = $"DeepSeek 平台查询失败：{e.Message}" };
+            return new DirectPlatformSnapshot { Error = "平台请求超时，请稍后重试。" };
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new DirectPlatformSnapshot { Error = "平台查询失败，请检查网络和平台 Token。" };
         }
     }
 
-    /// <summary>
-    /// 拉取用量数据并带回原始响应（成功/失败都捕获，用于排查「0 tokens」类问题）。
-    /// 重试策略：HTTP 4xx 或解析失败时，去掉 x-app-version 头重试一次（部分环境会拒绝该头）。
-    /// </summary>
-    private static async Task<(DirectPlatformSnapshot? Snapshot, int? StatusCode, string? Raw)> FetchAmountAsync(HttpClient client, string url, string userToken, CancellationToken cancellationToken)
+    private static async Task<(DirectPlatformSnapshot? Snapshot, int StatusCode)> FetchAmountAsync(HttpClient client, string url, string userToken, CancellationToken cancellationToken)
     {
         for (var attempt = 0; attempt < 2; attempt++)
         {
             using var request = BuildRequest(HttpMethod.Get, url, userToken, includeAppVersion: attempt == 0);
             using var response = await client.SendAsync(request, cancellationToken);
-            var raw = await response.Content.ReadAsStringAsync(cancellationToken);
+            var status = (int)response.StatusCode;
             if (response.IsSuccessStatusCode)
             {
-                var snapshot = ParseAmount(raw);
-                // 成功也捕获原始响应（截断到 4000 字符），供「查看原始响应」排查 0 tokens
-                snapshot.RawResponse = Truncate(raw, 4000);
-                if (snapshot.Error is null)
-                {
-                    return (snapshot, null, null);
-                }
-
-                if (attempt == 0)
-                {
-                    continue; // 解析失败：换请求头重试一次
-                }
-
-                return (snapshot, null, null);
+                var snapshot = ParseAmount(await response.Content.ReadAsStringAsync(cancellationToken));
+                return (snapshot, status);
             }
 
-            var status = (int)response.StatusCode;
-            if (status is < 400 or >= 500)
-            {
-                return (null, status, Truncate(raw, 500)); // 5xx 重试无意义
-            }
-
-            // 4xx：换请求头再试一次
+            // Only retry a request shape mismatch, never authentication or rate limits.
+            if (status != 400 || attempt != 0) return (null, status);
         }
 
-        return (null, 400, null);
-    }
-
-    /// <summary>截断原始响应，避免诊断信息过长。</summary>
-    private static string Truncate(string text, int maxLength)
-    {
-        return text.Length > maxLength ? text[..maxLength] + "…" : text;
+        return (null, 400);
     }
 
     private static HttpRequestMessage BuildRequest(HttpMethod method, string url, string userToken, bool includeAppVersion)
@@ -138,8 +116,7 @@ internal static class DeepSeekPlatformClient
             // 错误信封：{"code":40002,"msg":"Missing Token","data":null}（认证失败返回 HTTP 200）
             if (root.TryGetProperty("code", out var codeProp) && codeProp.ValueKind == JsonValueKind.Number && codeProp.GetInt64() != 0)
             {
-                var msg = root.TryGetProperty("msg", out var msgProp) ? msgProp.GetString() : null;
-                snapshot.Error = $"DeepSeek 平台返回错误：{msg ?? $"code {codeProp.GetInt64()}"}（Token 无效、已过期或需重新登录）";
+                snapshot.Error = $"平台返回错误码 {codeProp.GetInt64()}，请检查登录状态。";
                 return snapshot;
             }
 
@@ -149,7 +126,9 @@ internal static class DeepSeekPlatformClient
                 biz = biz[0]; // 防御：有些接口把 biz_data 放数组里
             }
 
-            if (biz.ValueKind != JsonValueKind.Object)
+            if (biz.ValueKind != JsonValueKind.Object ||
+                (!(biz.TryGetProperty("days", out var daily) && daily.ValueKind == JsonValueKind.Array) &&
+                 !(biz.TryGetProperty("total", out var monthly) && monthly.ValueKind == JsonValueKind.Array)))
             {
                 snapshot.Error = "DeepSeek 平台响应格式异常（接口可能已变更）";
                 return snapshot;
@@ -191,6 +170,7 @@ internal static class DeepSeekPlatformClient
 
             if ((!hasDays || daysTotal == 0) && biz.TryGetProperty("total", out var total) && total.ValueKind == JsonValueKind.Array)
             {
+                if (total.GetArrayLength() > 0) models.Clear();
                 foreach (var modelCell in total.EnumerateArray())
                 {
                     var (input, output, cached, requests) = ParseUsageCell(modelCell, out var model);
@@ -198,10 +178,10 @@ internal static class DeepSeekPlatformClient
                 }
             }
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or OverflowException)
         {
             // 认证失败时平台可能返回 HTML 错误页（HTTP 200），提示用户重新获取 Token
-            snapshot.Error = "DeepSeek 平台返回了非 JSON 内容（Token 无效、已过期或接口变更，请重新获取 Token）";
+            snapshot.Error = "平台返回格式异常，请检查登录状态或稍后重试。";
             return snapshot;
         }
 
@@ -216,14 +196,14 @@ internal static class DeepSeekPlatformClient
     /// </summary>
     private static JsonElement FindBizData(JsonElement root)
     {
-        if (root.TryGetProperty("biz_data", out var direct) && direct.ValueKind == JsonValueKind.Object)
+        if (root.TryGetProperty("biz_data", out var direct) && direct.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
         {
             return direct;
         }
 
         if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
         {
-            if (data.TryGetProperty("biz_data", out var nested) && nested.ValueKind == JsonValueKind.Object)
+            if (data.TryGetProperty("biz_data", out var nested) && nested.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
             {
                 return nested;
             }
@@ -344,17 +324,25 @@ internal static class DeepSeekPlatformClient
 
                 if (total.ValueKind == JsonValueKind.Array && total.GetArrayLength() > 0)
                 {
-                    var first = total[0];
-                    if (JsonHelpers.GetDouble(first, "amount", "cost", "total", "value") is { } itemValue)
+                    double sum = 0;
+                    string? currency = null;
+                    foreach (var item in total.EnumerateArray())
                     {
-                        return itemValue;
+                        if (item.ValueKind != JsonValueKind.Object ||
+                            JsonHelpers.GetDouble(item, "amount", "cost", "total", "value") is not { } valuePart) return null;
+                        var unit = item.TryGetProperty("currency", out var unitProp) ? unitProp.GetString() : null;
+                        if (currency != null && currency != (unit ?? "")) return null;
+                        currency = unit ?? "";
+                        sum += valuePart;
                     }
+
+                    return double.IsFinite(sum) ? sum : null;
                 }
             }
 
             return JsonHelpers.GetDouble(biz, "total_cost", "total_amount", "amount", "cost");
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or OverflowException)
         {
             return null;
         }
@@ -392,7 +380,7 @@ internal static class DeepSeekPlatformClient
                 }
             }
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or OverflowException)
         {
         }
 

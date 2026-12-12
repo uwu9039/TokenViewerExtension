@@ -6,7 +6,7 @@ using Microsoft.CommandPalette.Extensions.Toolkit;
 
 namespace TokenViewerExtension;
 
-/// <summary>原始响应查看页：显示 DeepSeek 平台接口返回的原文（排查字段变更用）。</summary>
+/// <summary>诊断摘要查看页：显示 DeepSeek 平台仅包含天数、模型数量、用量和错误状态。</summary>
 internal sealed partial class RawResponsePage : ContentPage
 {
     private readonly string _raw;
@@ -14,7 +14,7 @@ internal sealed partial class RawResponsePage : ContentPage
     public RawResponsePage(string title, string raw)
     {
         _raw = raw;
-        Title = $"{title} 原始响应";
+        Title = $"{title} 诊断摘要";
         Icon = new IconInfo("🧾");
         Name = "查看";
     }

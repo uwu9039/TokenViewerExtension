@@ -17,12 +17,13 @@ namespace TokenViewerExtension;
 internal sealed partial class DiagnosticsPage : ListPage
 {
     private readonly AppServices _app;
-    private readonly Dictionary<string, string> _platformTests = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _platformTests = new();
     private readonly System.Timers.Timer _timer;
 
     public DiagnosticsPage(AppServices app)
     {
         _app = app;
+        _app.Settings.Changed += () => _platformTests.Clear();
         Icon = new IconInfo("🔍");
         Title = "用量诊断";
         Name = "诊断";
@@ -51,30 +52,30 @@ internal sealed partial class DiagnosticsPage : ListPage
                 Icon = new IconInfo("\uE945"),
             });
 
-            // 接口成功但 0 tokens：极可能是字段名变化，提示查看原始响应
+            // 接口成功但 0 tokens：极可能是字段名变化，提示查看诊断摘要
             var current = _app.Direct.GetSnapshot(platform.Id);
             if (current is not null && current.Error is null && current.Days.Count > 0 && current.TotalTokens == 0)
             {
                 items.Add(new ListItem(new NoOpCommand())
                 {
                     Title = "接口成功但 token 全为 0",
-                    Subtitle = "若你确认正在消耗 token：请点下方「查看原始响应」并反馈，字段名可能已变化；也可能官方统计有延迟",
+                    Subtitle = "若你确认正在消耗 token：请点下方「查看诊断摘要」并反馈，字段名可能已变化；也可能官方统计有延迟",
                     Icon = new IconInfo("\uEA39"),
                 });
             }
 
-            if (current?.RawResponse is not null)
+            if (current?.DiagnosticSummary is not null)
             {
-                items.Add(new ListItem(new RawResponsePage(platform.DisplayName, current.RawResponse))
+                items.Add(new ListItem(new RawResponsePage(platform.DisplayName, current.DiagnosticSummary))
                 {
-                    Title = $"查看 {platform.DisplayName} 原始响应",
-                    Subtitle = "接口返回的原文（排查字段变更用）",
+                    Title = $"查看 {platform.DisplayName} 诊断摘要",
+                    Subtitle = "仅包含天数、模型数量、用量和错误状态",
                     Icon = new IconInfo("🧾"),
                 });
-                items.Add(new ListItem(new CopyTextCommand(current.RawResponse))
+                items.Add(new ListItem(new CopyTextCommand(current.DiagnosticSummary))
                 {
-                    Title = "复制原始响应",
-                    Subtitle = "一键复制到剪贴板，直接粘贴发给开发者",
+                    Title = "复制诊断摘要",
+                    Subtitle = "复制统计状态，不包含凭证和服务器响应原文",
                     Icon = new IconInfo("\uE8C8"), // Copy
                 });
             }
@@ -130,7 +131,7 @@ internal sealed partial class DiagnosticsPage : ListPage
             _platformTests[platform.Id] = snapshot is null
                 ? "未配置 Token"
                 : snapshot.Error is not null
-                    ? $"拉取失败：{snapshot.Error}{(snapshot.RawResponse is not null ? $" | 原始响应：{snapshot.RawResponse}" : string.Empty)}"
+                    ? $"拉取失败：{snapshot.Error}"
                     : $"拉取成功：{snapshot.Days.Count} 天数据 · 共 {Formatting.Tokens(snapshot.TotalTokens)} tokens";
             RaiseItemsChanged();
         });

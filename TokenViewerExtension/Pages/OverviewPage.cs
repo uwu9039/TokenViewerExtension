@@ -26,6 +26,8 @@ internal sealed partial class OverviewPage : ListPage
 
         _timer = new System.Timers.Timer(app.Settings.RefreshIntervalSeconds * 1000) { AutoReset = true };
         _timer.Elapsed += (_, _) => RaiseItemsChanged();
+        _app.Direct.DataChanged += () => RaiseItemsChanged();
+        _app.BalanceCache.Updated += () => RaiseItemsChanged();
         _timer.Start();
     }
 
@@ -39,15 +41,15 @@ internal sealed partial class OverviewPage : ListPage
         var (input, output, cached, requests, isOfficial, dayLabel) = _app.Direct.GetTodayForProvider("deepseek");
         items.Add(new ListItem(new NoOpCommand())
         {
-            Title = "今日总计",
+            Title = dayLabel == "本月" ? "本月总计" : "今日总计",
             Subtitle = isOfficial
                 ? $"输入 {Formatting.Tokens(input)} · 输出 {Formatting.Tokens(output)}"
                     + (cached > 0 ? $" · 缓存 {Formatting.Tokens(cached)}" : string.Empty)
                     + $" · {requests} 次请求（官方 {Formatting.Day(dayLabel!)}）"
-                : "暂无数据 · 配置官方平台 Token 后显示",
+                : _app.Direct.Status,
         });
 
-        if (!isOfficial)
+        if (!isOfficial && !_app.Direct.IsConfigured("deepseek-platform"))
         {
             items.Add(new ListItem(new NoOpCommand())
             {
@@ -67,8 +69,8 @@ internal sealed partial class OverviewPage : ListPage
         {
             var balance = _app.BalanceCache.Get(_app.DeepSeek);
             detailSubtitle = balance is not null
-                ? $"余额 {balance.Text} · 配置平台 Token 后显示官方用量"
-                : "配置平台 Token 后显示官方用量";
+                ? $"余额 {balance.Text} · {_app.Direct.Status}"
+                : _app.Direct.Status;
         }
 
         items.Add(new ListItem(_app.GetDetailPage())
@@ -109,7 +111,12 @@ internal sealed partial class OverviewPage : ListPage
             Icon = new IconInfo("🔍"),
         });
 
-        items.Add(new ListItem(new RefreshCommand(() => RaiseItemsChanged()))
+        items.Add(new ListItem(new RefreshCommand(() =>
+        {
+            _app.Direct.RefreshAll(force: true);
+            _app.BalanceCache.Refresh(_app.DeepSeek);
+            RaiseItemsChanged();
+        }))
         {
             Title = "立即刷新",
             Subtitle = "重新读取用量数据",

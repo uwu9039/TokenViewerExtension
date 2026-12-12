@@ -31,6 +31,8 @@ internal sealed partial class ProviderDetailPage : ListPage
 
         _timer = new System.Timers.Timer(30_000) { AutoReset = true };
         _timer.Elapsed += (_, _) => RaiseItemsChanged();
+        _app.Direct.DataChanged += () => RaiseItemsChanged();
+        _app.BalanceCache.Updated += () => RaiseItemsChanged();
         _timer.Start();
     }
 
@@ -45,14 +47,14 @@ internal sealed partial class ProviderDetailPage : ListPage
         {
             items.Add(new ListItem(new NoOpCommand())
             {
-                Title = "今日用量（官方）",
+                Title = dayLabel == "本月" ? "本月用量（按天明细暂缺）" : "今日用量（官方）",
                 Subtitle = $"输入 {Formatting.Tokens(officialInput)} · 输出 {Formatting.Tokens(officialOutput)}"
                     + (officialCached > 0 ? $" · 缓存 {Formatting.Tokens(officialCached)}" : string.Empty)
                     + $" · {officialRequests} 次请求 · 数据日期 {Formatting.Day(dayLabel!)}",
             });
 
             var snapshot = _app.Direct.GetSnapshot("deepseek-platform");
-            if (snapshot is not null && snapshot.Error is null && snapshot.Days.Count > 0)
+            if (snapshot is not null && snapshot.Error is null && dayLabel != "本月")
             {
                 items.Add(new ListItem(new NoOpCommand())
                 {
@@ -62,6 +64,9 @@ internal sealed partial class ProviderDetailPage : ListPage
                         + $" · 更新于 {snapshot.FetchedAt:HH:mm}",
                 });
 
+            }
+            if (snapshot is not null && snapshot.Error is null)
+            {
                 items.Add(new ListItem(new UsageChartPage(DirectUsageService.GetPlatformInfo("deepseek-platform"), _app.Direct))
                 {
                     Title = "查看官方用量图表",
@@ -111,7 +116,7 @@ internal sealed partial class ProviderDetailPage : ListPage
             Title = "提示",
             Subtitle = hasOfficial
                 ? "官方数据来自 DeepSeek 平台（约 5 分钟延迟）；按天明细可能滞后，此时显示月度汇总"
-                : "配置官方平台 Token 后显示用量（图表页有获取步骤）",
+                : _app.Direct.Status,
         });
 
         return [.. items];

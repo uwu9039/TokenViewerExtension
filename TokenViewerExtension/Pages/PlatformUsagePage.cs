@@ -29,6 +29,7 @@ internal sealed partial class PlatformUsagePage : ListPage
 
         _timer = new System.Timers.Timer(30_000) { AutoReset = true };
         _timer.Elapsed += (_, _) => RaiseItemsChanged();
+        _service.DataChanged += () => RaiseItemsChanged();
         _timer.Start();
     }
 
@@ -46,15 +47,19 @@ internal sealed partial class PlatformUsagePage : ListPage
                 Icon = new IconInfo("\uEA39"), // Warning
             });
         }
+        else if (snapshot is null)
+        {
+            items.Add(Header(_service.Status));
+        }
         else
         {
-            // 接口成功但 0 tokens：提示查看原始响应
+            // 接口成功但 0 tokens：提示查看诊断摘要
             if (snapshot is not null && snapshot.Models.Count == 0 && snapshot.TotalTokens == 0)
             {
                 items.Add(new ListItem(new NoOpCommand())
                 {
                     Title = "⚠️ 接口成功但 token 全为 0",
-                    Subtitle = "若你确认正在消耗 token：点下方「查看原始响应」并反馈，字段名可能已变化；也可能官方统计有延迟（余额实时变化，用量统计可能有延迟）",
+                    Subtitle = "若你确认正在消耗 token：点下方「查看诊断摘要」并反馈，字段名可能已变化；也可能官方统计有延迟（余额实时变化，用量统计可能有延迟）",
                     Icon = new IconInfo("\uEA39"),
                 });
             }
@@ -104,7 +109,7 @@ internal sealed partial class PlatformUsagePage : ListPage
                     });
                 }
             }
-            else if (snapshot is not null && snapshot.Days.Count > 0 && snapshot.Models.Count > 0)
+            else if (snapshot is not null && snapshot.Models.Count > 0)
             {
                 items.Add(Header("按天（近 31 天）"));
                 items.Add(new ListItem(new NoOpCommand())
@@ -131,18 +136,18 @@ internal sealed partial class PlatformUsagePage : ListPage
             Icon = new IconInfo("📈"),
         });
 
-        if (snapshot?.RawResponse is not null)
+        if (snapshot?.DiagnosticSummary is not null)
         {
-            items.Add(new ListItem(new RawResponsePage(_platform.DisplayName, snapshot.RawResponse))
+            items.Add(new ListItem(new RawResponsePage(_platform.DisplayName, snapshot.DiagnosticSummary))
             {
-                Title = "查看原始响应",
-                Subtitle = "接口返回的原文（排查字段变更用）",
+                Title = "查看诊断摘要",
+                Subtitle = "仅包含天数、模型数量、用量和错误状态",
                 Icon = new IconInfo("🧾"),
             });
-            items.Add(new ListItem(new CopyTextCommand(snapshot.RawResponse))
+            items.Add(new ListItem(new CopyTextCommand(snapshot.DiagnosticSummary))
             {
-                Title = "复制原始响应",
-                Subtitle = "一键复制到剪贴板，直接粘贴发给开发者",
+                Title = "复制诊断摘要",
+                Subtitle = "复制统计状态，不包含凭证和服务器响应原文",
                 Icon = new IconInfo("\uE8C8"), // Copy
             });
         }

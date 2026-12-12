@@ -8,53 +8,28 @@
 - 账户监控（💳）：账户余额、今日用量与请求数、官方图表
 - 用量诊断（🔍）：检查配置与连接，定位为什么没有数据
 
-## 安装
+## 安装和更新
 
-### 方式一：从 GitHub Release 下载
+请先安装 [Microsoft PowerToys](https://learn.microsoft.com/windows/powertoys/command-palette/finding-and-installing-extensions) 并启用命令面板。扩展支持 Windows x64 与 ARM64，保留原有的 COM 激活方式。直接启动只会显示使用说明。
 
-1. 到本仓库 Releases 页下载对应架构的安装包（x64 / arm64）
-2. 打开 Windows 设置 → 系统 → 开发者选项 → 开启开发人员模式（未签名安装包需要）
-3. 双击安装包安装，或在 PowerShell 中执行：
+从 [Microsoft Store 安装 TokenViewerExtension](https://apps.microsoft.com/detail/9PGSWBCSXK32)，已有用户可在商店库中检查更新。也可使用商店产品 ID 安装：
 
-   ```
-   Add-AppxPackage -Path .\TokenViewerExtension_0.0.3.0_x64.msix
-   ```
+~~~powershell
+winget install --id 9PGSWBCSXK32 --source msstore
+~~~
 
-4. 打开命令面板（默认 Alt+Space），输入 Reload 回车，选择「Reload Command Palette Extension」
-
-### 方式二：WinGet（上线后可用）
-
-```
-winget install TokenViewerExtension
-```
-
-也可在命令面板中直接搜索 WinGet 安装。
-
-### 方式三：Microsoft Store（上线后可用）
-
-在 Microsoft Store 搜索 TokenViewerExtension 安装，自动更新。
+打开命令面板并执行 Reload，或重启 PowerToys。扩展不会替换 PowerToys。不要在同一台机器上混装 GitHub 的旧版 EXE 与商店版。
 
 ## 快速开始
 
 1. 打开命令面板 → 扩展设置（齿轮图标）→ Token 用量监控
-2. 填入 DeepSeek API Key（查询余额用，必填）
+2. 填入 DeepSeek API Key（仅查询余额时需要）
 3. 填入 DeepSeek 官方平台 Token（查看用量用，获取方法见下一节）
 4. 打开「用量诊断」→ 点击「测试 DeepSeek 官方平台 官方接口」→ 显示"拉取成功：N 天数据"即完成配置
 
-## 获取 DeepSeek 官方平台 Token
+## 平台登录凭证
 
-1. 浏览器登录 platform.deepseek.com
-2. 按 F12 打开开发者工具，切换到 Console（控制台）标签
-3. 输入以下命令后回车：
-
-   ```
-   JSON.parse(localStorage.getItem('userToken')).value
-   ```
-
-4. 复制返回的 eyJ... 开头的字符串
-5. 粘贴到扩展设置中的「DeepSeek 官方平台 Token」
-
-Token 有效期为数天，过期后按同样步骤重新获取即可。Token 相当于账户凭证，请勿泄露给他人。
+平台用量依赖非公开接口，可能因平台改版或登录过期而不可用。仅在你信任的个人设备配置自己的凭证。不要把浏览器登录凭证、设置文件或账户截图发到 Issues。只用余额功能可以不填写平台 Token。
 
 ## 使用说明
 
@@ -71,17 +46,33 @@ token 消耗来自官方平台数据，需要配置「DeepSeek 官方平台 Toke
 
 **数据保存在哪里？**
 
-配置保存在本机 %LOCALAPPDATA%\TokenViewerExtension\ 目录下（settings.json），不会上传到任何服务器。
+扩展自己的设置副本保存在 %LOCALAPPDATA%\TokenViewerExtension\settings.json。新版使用 Windows 当前用户数据保护（DPAPI），首次读取会尝试迁移旧配置。命令面板宿主可能另存设置。详见 [隐私说明](PRIVACY.md)。
 
 **官方接口会失效吗？**
 
-平台内部接口可能随时变更，失效时诊断页会显示平台返回的原始响应；Token 过期时重新获取即可。
+平台内部接口可能随时变更，失效时诊断页显示错误提示，复制功能仅包含本地生成的统计摘要；Token 过期时重新获取即可。
 
 ## 已知限制
 
 - 官方数据约有 5 分钟延迟；按天明细可能滞后，此时显示月度汇总
 - 消费金额与费用为估算值，仅供参考
 - 扩展与微软、PowerToys、DeepSeek 无隶属关系，使用平台内部接口为实验性功能，风险自负
+
+## 维护版本 0.0.4
+
+商店包版本为 2026.1212.1.0。修复启动与手动刷新、账户切换、月度回退和区域小数解析。商店实际可用版本取决于微软审核进度。
+
+在 Windows 上使用 .NET 10 SDK 和 Windows SDK 10.0.26100，在仓库根目录运行：
+
+~~~powershell
+dotnet run --project tests/Smoke.csproj -c Release -p:Platform=x64
+foreach ($arch in 'x64','arm64') {
+    dotnet build TokenViewerExtension/TokenViewerExtension.csproj -c Release -p:Platform=$arch -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false "-p:AppxPackageDir=AppPackages/$arch/"
+}
+./Bundle-Store.ps1 -MakeAppx (Get-Command makeappx.exe).Source
+~~~
+
+打包脚本检查两种架构的商店身份、COM 激活和运行时文件。生成的未签名 MSIXBundle 供 Partner Center 提交使用。
 
 ## 许可
 

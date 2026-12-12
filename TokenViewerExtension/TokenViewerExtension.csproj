@@ -16,7 +16,7 @@
     <!-- Microsoft Store 发布身份 -->
     <AppxPackageIdentityName>uwu9039.TokenViewerExtension</AppxPackageIdentityName>
     <AppxPackagePublisher>CN=29993E04-B412-4F43-B8E5-2F7E56BD908C</AppxPackagePublisher>
-    <AppxPackageVersion>0.0.3.0</AppxPackageVersion>
+    <AppxPackageVersion>2026.1212.1.0</AppxPackageVersion>
 
   </PropertyGroup>
 
@@ -36,7 +36,14 @@
 <ItemGroup Condition="'$(DisableMsixProjectCapabilityAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
     <ProjectCapability Include="Msix" />
   </ItemGroup>
+  <PropertyGroup>
+    <Version>0.0.4</Version>
+    <AssemblyVersion>0.0.4.0</AssemblyVersion>
+    <FileVersion>2026.1212.1.0</FileVersion>
+  </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CommandPalette.Extensions" />
     <PackageReference Include="Microsoft.Windows.CsWinRT" />
     <PackageReference Include="Shmuelie.WinRTServer" />

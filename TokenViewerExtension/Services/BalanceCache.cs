@@ -16,6 +16,19 @@ internal sealed class BalanceCache
 {
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(5);
 
+    private int _generation;
+
+    public void Reset()
+    {
+        lock (_lock)
+        {
+            _generation++;
+            _cache.Clear();
+            _lastFetch.Clear();
+            _inflight.Clear();
+        }
+    }
+
     private readonly object _lock = new();
     private readonly Dictionary<string, AccountBalance?> _cache = [];
     private readonly Dictionary<string, DateTime> _lastFetch = [];
@@ -70,8 +83,10 @@ internal sealed class BalanceCache
             return;
         }
 
+        int generation;
         lock (_lock)
         {
+            generation = _generation;
             if (!force && _inflight.Contains(provider.Id))
             {
                 return;
@@ -94,6 +109,7 @@ internal sealed class BalanceCache
             var balance = await BalanceService.FetchAsync(provider, CancellationToken.None);
             lock (_lock)
             {
+                if (_generation != generation) return;
                 _cache[provider.Id] = balance;
                 _lastFetch[provider.Id] = DateTime.UtcNow;
                 _inflight.Remove(provider.Id);

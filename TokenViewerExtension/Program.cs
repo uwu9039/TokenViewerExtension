@@ -24,11 +24,11 @@ internal static class Program
         if (args.Length == 0 || args[0] != "-RegisterProcessAsComServer")
         {
             // 用户/认证测试直接启动 exe 时：给出可见反馈，而不是立即退出
-            MessageBox(
+            _ = MessageBox(
                 IntPtr.Zero,
                 "TokenViewerExtension 是 PowerToys 命令面板扩展。\n\n请打开 PowerToys 命令面板（默认 Alt+Space）使用本扩展。\n\nThis is a PowerToys Command Palette extension. Open the Command Palette to use it.",
                 "TokenViewerExtension",
-                0x40 | 0x1000); // MB_ICONINFORMATION | MB_SYSTEMMODAL
+                0x40); // MB_ICONINFORMATION
             return;
         }
 

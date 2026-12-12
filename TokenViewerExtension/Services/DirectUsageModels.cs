@@ -32,8 +32,20 @@ internal sealed class DirectPlatformSnapshot
     /// <summary>拉取失败时的错误信息。</summary>
     public string? Error { get; set; }
 
-    /// <summary>出错时附带的原始响应片段（调试用，帮助定位平台接口变更）。</summary>
-    public string? RawResponse { get; set; }
+    // Only allow aggregate counts into the copyable diagnostic report.
+    public string DiagnosticSummary => FormattableString.Invariant(
+        $"{{\"days\":{Days.Count},\"models\":{Models.Count},\"hasUsage\":{(TotalTokens > 0 ? "true" : "false")},\"failed\":{(Error is null ? "false" : "true")}}}");
+
+    public (long Input, long Output, long Cached, long Requests, bool IsOfficial, string? DayLabel) ForDate(DateTime today)
+    {
+        if (Error != null || FetchedAt.Year != today.Year || FetchedAt.Month != today.Month) return default;
+        var date = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var day = Days.Find(d => d.Day == date);
+        if (day != null && (DaysHaveData || TotalTokens == 0))
+            return (day.Input, day.Output, day.Cached, day.Requests, true, date);
+        if (Models.Count == 0 && Days.Count == 0) return default;
+        return (MonthInput, MonthOutput, MonthCached, MonthRequests, true, "本月");
+    }
 
     /// <summary>按天数据是否有值（官方按天统计可能延迟，此时以月度汇总为准）。</summary>
     public bool DaysHaveData

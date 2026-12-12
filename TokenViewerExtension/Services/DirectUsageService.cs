@@ -3,15 +3,14 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
+
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace TokenViewerExtension;
 
 /// <summary>
-/// 直连模式服务：聚合 OpenAI / Anthropic 官方用量 API 与 DeepSeek 官方平台内部接口，
-/// 提供与官方监控平台一致的数据。每 5 分钟自动刷新。
+/// 每五分钟刷新 DeepSeek 平台用量，同一配置共享进行中的拉取。
 /// </summary>
 #pragma warning disable CA1001 // 生命周期与扩展进程一致，无需手动释放
 internal sealed class DirectUsageService
@@ -22,6 +21,8 @@ internal sealed class DirectUsageService
     private readonly SettingsManager _settings;
     private readonly Dictionary<string, DirectPlatformSnapshot> _snapshots = [];
     private readonly Dictionary<string, DateTime> _lastFetch = [];
+    private Task<DirectPlatformSnapshot?>? _pending;
+    private int _generation;
     private readonly object _lock = new();
     private readonly System.Timers.Timer _timer;
 
@@ -33,6 +34,16 @@ internal sealed class DirectUsageService
         _settings = settings;
         _timer = new System.Timers.Timer(5 * 60 * 1000) { AutoReset = true };
         _timer.Elapsed += (_, _) => RefreshAll();
+        _settings.Changed += () =>
+        {
+            lock (_lock)
+            {
+                _generation++;
+                _snapshots.Clear();
+                _lastFetch.Clear();
+                _pending = null;
+            }
+        };
         _timer.Start();
     }
 
@@ -51,11 +62,18 @@ internal sealed class DirectUsageService
         }
     }
 
+    public string Status => !IsConfigured("deepseek-platform") ? "配置平台 Token 后显示用量"
+        : GetSnapshot("deepseek-platform") is not { } current ? "正在获取平台用量…"
+        : current.Error ?? "本月暂无用量记录";
+
     public DirectPlatformSnapshot? GetSnapshot(string platformId)
     {
         lock (_lock)
         {
-            return _snapshots.TryGetValue(platformId, out var snapshot) ? snapshot : null;
+            if (!_snapshots.TryGetValue(platformId, out var snapshot)) return null;
+            var now = DateTime.Now;
+            return snapshot.Error != null || (snapshot.FetchedAt.Year == now.Year && snapshot.FetchedAt.Month == now.Month)
+                ? snapshot : null;
         }
     }
 
@@ -84,26 +102,7 @@ internal sealed class DirectUsageService
             return default;
         }
 
-        var snapshot = GetSnapshot("deepseek-platform");
-        if (snapshot is null || snapshot.Error is not null || snapshot.Days.Count == 0)
-        {
-            return default;
-        }
-
-        var today = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-        var day = snapshot.Days.FirstOrDefault(d => d.Day == today);
-        if (day is null)
-        {
-            day = snapshot.Days[0];
-        }
-
-        // 按天数据未更新（全 0）但有月度汇总：退回月度数据并标注「本月」
-        if (day.Input + day.Output + day.Cached == 0 && snapshot.TotalTokens > 0)
-        {
-            return (snapshot.MonthInput, snapshot.MonthOutput, snapshot.MonthCached, snapshot.MonthRequests, true, "本月");
-        }
-
-        return (day.Input, day.Output, day.Cached, day.Requests, true, day.Day);
+        return GetSnapshot("deepseek-platform")?.ForDate(DateTime.Today) ?? default;
     }
 
     /// <summary>刷新所有已配置平台（内部节流：至少间隔 3 分钟；force 可跳过节流）。</summary>
@@ -125,33 +124,35 @@ internal sealed class DirectUsageService
                 continue;
             }
 
-            _ = Task.Run(async () => await FetchOnceAsync(platform.Id));
+            _ = FetchOnceAsync(platform.Id);
         }
     }
 
     /// <summary>立即拉取单个平台并更新缓存，返回结果快照（供诊断页测试连接用）。</summary>
-    public async Task<DirectPlatformSnapshot?> FetchOnceAsync(string platformId)
+    public Task<DirectPlatformSnapshot?> FetchOnceAsync(string platformId)
     {
-        var token = GetToken(platformId);
-        if (string.IsNullOrWhiteSpace(token))
-        {
-            return null;
-        }
-
-        var snapshot = await DeepSeekPlatformClient.FetchAsync(token, CancellationToken.None);
-        if (snapshot is null)
-        {
-            return null;
-        }
-
         lock (_lock)
         {
-            _snapshots[platformId] = snapshot;
-            _lastFetch[platformId] = DateTime.UtcNow;
-        }
+            var token = GetToken(platformId);
+            if (string.IsNullOrWhiteSpace(token)) return Task.FromResult<DirectPlatformSnapshot?>(null);
+            if (_pending is { IsCompleted: false }) return _pending;
 
-        DataChanged?.Invoke();
-        return snapshot;
+            var generation = _generation;
+            _pending = Task.Run(async () =>
+            {
+                var snapshot = await DeepSeekPlatformClient.FetchAsync(token, CancellationToken.None);
+                lock (_lock)
+                {
+                    if (generation != _generation || snapshot is null) return null;
+                    _snapshots[platformId] = snapshot;
+                    _lastFetch[platformId] = DateTime.UtcNow;
+                }
+
+                DataChanged?.Invoke();
+                return snapshot;
+            });
+            return _pending;
+        }
     }
 
     private string? GetToken(string platformId)

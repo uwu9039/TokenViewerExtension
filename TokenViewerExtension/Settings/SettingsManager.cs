@@ -57,15 +57,15 @@ internal sealed class SettingsManager
         _filePath = filePathOverride
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TokenViewerExtension", "settings.json");
 
+        LoadFromFile();
+        Rebuild();
+
         _settings.SettingsChanged += (_, _) =>
         {
             SaveToFile();
             Rebuild();
             Changed?.Invoke();
         };
-
-        LoadFromFile();
-        Rebuild();
     }
 
     public Settings Settings => _settings;
@@ -117,7 +117,7 @@ internal sealed class SettingsManager
         DeepSeek = new ProviderConfig(
             "deepseek",
             "DeepSeek",
-            _settings.GetSetting<string>("slot0_apiKey") ?? string.Empty,
+            _settings.GetSetting<string>("slot0_apiKey")?.Trim() ?? string.Empty,
             "https://platform.deepseek.com/usage",
             "🐳");
 
